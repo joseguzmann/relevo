@@ -100,6 +100,9 @@ def linked_form(text: str, cache_file: str = "", limit: int = 3) -> tuple[str, s
 def decide(job: dict) -> tuple[str, str]:
     """Returns (route, target): an ATS + its form url, email + address, or manual + the job's link."""
     from relevo import forms
+    if job.get("email_only"):  # asks 5+ years: only an email goes out (Jose, 2026-12-03), never a form
+        email = contact_email(job.get("description", ""))
+        return ("email", email) if email else ("manual", job.get("url", ""))
     ats, url = forms.find(job.get("url", ""), *job.get("urls", []), job.get("page_text", ""), job.get("description", ""))
     if ats:
         return ats, url

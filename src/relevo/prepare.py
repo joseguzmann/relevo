@@ -61,6 +61,8 @@ def reread(job: dict, text: str) -> dict:
               "it is empty when nothing is. LATAM, Latin America, South America, Americas and global all include Ecuador, "
               "and a posting that states no years is fine: neither is a doubt. Do not comment on the candidate's skills. "
               "The candidate reads it and decides.")
+    if job.get("email_only"):  # the candidate accepts the years gap for email applications (2026-12-03)
+        system = system.replace(", or it asks more than 4 years of experience", "").replace(" or the years asked", "")
     return llm.ask(system, f"{job.get('title')} at {job.get('company')}\n\n{text}", llm.REREAD)
 
 
@@ -69,7 +71,7 @@ def prepare(job: dict, kit: Kit, data: str = "/data") -> tuple[str, str, dict, s
     way, target = route.decide(job)
     panel = {"job": {k: job.get(k) for k in ("id", "title", "company", "url", "why", "match", "blockers", "posted_at",
                                              "stack", "description", "sources", "location")},
-             "history": job.get("history", []), "target": target}
+             "history": job.get("history", []), "target": target, "email_only": bool(job.get("email_only"))}
     if way == "manual":
         return way, "manual", panel, "no form or email Relevo can use"
     check = reread(job, job.get("description", ""))

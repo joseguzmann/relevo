@@ -26,6 +26,10 @@ class Route(unittest.TestCase):
         job = {"url": "https://www.linkedin.com/posts/x", "description": "send it to jobs@acme.io please"}
         self.assertEqual(route.decide(job), ("email", "jobs@acme.io"))
 
+    def test_email_only_never_takes_a_form(self):
+        job = {"url": URL, "description": "5+ years. CV to jobs@acme.io", "email_only": True}
+        self.assertEqual(route.decide(job), ("email", "jobs@acme.io"))
+
     def test_post_without_email(self):
         self.assertEqual(route.decide({"url": "https://www.linkedin.com/posts/x", "description": "DM me"})[0], "manual")
 
