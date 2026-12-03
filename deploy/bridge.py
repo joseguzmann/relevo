@@ -19,7 +19,7 @@ args = json.loads(sys.argv[1])
 c = sqlite3.connect("/data/vigia.db"); c.row_factory = sqlite3.Row
 acted = {r[0] for r in c.execute("select job_id from actions")}
 acted |= {r[0] for r in c.execute("select job_id from applications where job_id is not null")}
-rows = c.execute("""select j.id,j.title,j.company,j.url,j.description,j.posted_at,j.seen_in,j.flags,j.location,j.first_seen,r.match,r.why,r.years,r.blockers
+rows = c.execute("""select j.id,j.title,j.company,j.url,j.description,j.posted_at,j.seen_in,j.flags,j.location,j.first_seen,j.verdict,r.match,r.why,r.years,r.blockers
   from jobs j join job_readings r on r.job_id=j.id
   where r.match>=? and r.eligible='yes' and j.verdict in ('fit','review','out') and j.first_seen>=datetime('now',?)
   order by r.match desc, j.first_seen desc""", (args["email_min_match"], "-%d hours" % args["hours"])).fetchall()
