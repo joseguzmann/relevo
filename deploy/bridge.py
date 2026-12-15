@@ -19,9 +19,9 @@ args = json.loads(sys.argv[1])
 c = sqlite3.connect("/data/vigia.db"); c.row_factory = sqlite3.Row
 acted = {r[0] for r in c.execute("select job_id from actions")}
 acted |= {r[0] for r in c.execute("select job_id from applications where job_id is not null")}
-rows = c.execute("""select j.id,j.title,j.company,j.url,j.description,j.posted_at,j.seen_in,j.flags,j.location,j.first_seen,j.verdict,r.match,r.why,r.years,r.blockers
+rows = c.execute("""select j.id,j.title,j.company,j.url,j.description,j.posted_at,j.seen_in,j.flags,j.location,j.first_seen,j.verdict,r.match,r.why,r.years,r.blockers,r.eligible
   from jobs j join job_readings r on r.job_id=j.id
-  where r.match>=? and r.eligible='yes' and j.verdict in ('fit','review','out') and j.first_seen>=datetime('now',?)
+  where r.match>=? and r.eligible in ('yes','unclear') and j.verdict in ('fit','review','out') and j.first_seen>=datetime('now',?)
   order by r.match desc, j.first_seen desc""", (args["email_min_match"], "-%d hours" % args["hours"])).fetchall()
 EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}")
 NOT_CONTACT = ("example.com", "sentry.io", "wixpress", ".png", ".jpg")
@@ -31,6 +31,11 @@ out = []
 for r in rows:
     if r["id"] in acted or r["id"] in args["shortlist"]:
         continue
+    # Jose, 2026-12-15: a post that does not say where it hires ('unclear') still goes out, but only by email (one click
+    # for him; an unstated country is noted, not a reason to hold). Forms and DMs keep eligible='yes'.
+    unclear = r["eligible"] == "unclear"
+    if unclear and not has_email(r["description"]):
+        continue
     reasons = json.loads(r["flags"] or "{}").get("reasons") or []
     only_years = bool(reasons) and all("years" in x for x in reasons)
     normal = r["verdict"] != "out" and (r["years"] or 0) <= 4 and r["match"] >= args["min_match"]
@@ -39,6 +44,7 @@ for r in rows:
         (r["years"] or 0) > 4 or r["verdict"] == "out")
     if not normal and not email_only:
         continue
+    email_only = email_only or unclear
     if "bairesdev" in (r["company"] or "").lower():
         continue
     flags = json.loads(r["flags"] or "{}")
