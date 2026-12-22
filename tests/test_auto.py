@@ -46,7 +46,7 @@ class AutoTest(unittest.TestCase):
 
     def test_review_reasons(self):
         self.add(1, warning={"discard": True, "text": "Solo India"})
-        self.add(2, posted=NOW - timedelta(days=20), to="a@b.io")
+        self.add(2, posted=NOW - timedelta(days=40), to="a@b.io")
         self.add(3, body="To: talent@squadup.la\nHi", to="c@d.io")
         self.add(4, to="not-an-email")
         review, queue = auto.classify(self.store, NOW)
@@ -57,12 +57,27 @@ class AutoTest(unittest.TestCase):
         self.add(1, body="Mi trabajo ha sido sobre todo en IA.")
         self.assertEqual(1, len(auto.classify(self.store, NOW)[1]))
 
-    def test_same_address_twice(self):
-        first = self.add(1)
+    def test_two_open_to_same_address_both_go(self):
+        self.add(1)
         self.add(2)
+        self.assertEqual(2, len(auto.classify(self.store, NOW)[1]))
+
+    def test_approved_skips_soft_checks_not_hard_ones(self):
+        a = self.add(1, warning={"discard": True, "text": "Solo India"}, posted=NOW - timedelta(days=60))
+        b = self.add(2, to="broken")
+        for i in (a, b):
+            it = self.store.get(i)
+            self.store.save_data(i, {**it["data"], "approved": True})
         review, queue = auto.classify(self.store, NOW)
-        self.assertEqual([first], [i["id"] for i in queue])
-        self.assertIn("misma dirección", review[0]["why"][0])
+        self.assertEqual([a], [i["id"] for i in queue])
+        self.assertEqual([b], [i["id"] for i in review])
+
+    def test_old_reply_address_can_be_written_again(self):
+        a = self.add(1)
+        self.store.finish(a, "sent", "email sent")
+        self.store.db.execute("update items set updated_at=? where id=?", ((NOW - timedelta(days=20)).isoformat(), a))
+        self.add(2)
+        self.assertEqual(1, len(auto.classify(self.store, NOW)[1]))
 
     def test_off_by_default_and_daytime_only(self):
         cfg = Cfg(self.dir)

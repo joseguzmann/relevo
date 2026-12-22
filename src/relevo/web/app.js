@@ -69,6 +69,18 @@ async function list() {
 const hhmm = iso => new Date(iso).toLocaleTimeString('es-EC', {hour: '2-digit', minute: '2-digit', timeZone: 'America/Guayaquil'});
 const dayName = d => new Date(d + 'T12:00:00').toLocaleDateString('es-EC', {weekday: 'short', day: 'numeric', month: 'short'});
 
+function decide(c) {
+  const act = (label, cls, path) => el('button', {className: cls, textContent: label, onclick: async ev => {
+    ev.stopPropagation();
+    ev.target.disabled = true;
+    try { await api(path, {method: 'POST'}); } catch { ev.target.disabled = false; return; }
+    emails();
+  }});
+  if (c.status === 'unclear') return null;  // may have gone out: open it and say whether it arrived
+  return el('div', {className: 'actions'}, act('Enviar', 'main', `/emails/${c.id}/approve`),
+    act('No enviar', '', `/items/${c.id}/discard`));
+}
+
 function mailRow(c, opts = {}) {
   return el('div', {className: 'card tap' + (c.why.length ? ' warn' : ''), onclick: () => { location.hash = c.id; }},
     el('div', {textContent: c.title || c.subject || 'Correo'}),
@@ -76,7 +88,11 @@ function mailRow(c, opts = {}) {
     opts.time ? el('div', {className: 'soft', textContent: `${hhmm(c.at)} · ${c.auto ? 'automático' : 'a mano'}`}) : null,
     opts.age ? el('div', {className: 'soft', textContent: `aviso de hace ${c.age} días`}) : null,
     ...c.why.map(w => el('div', {className: 'tag confirm', textContent: '⚠️ ' + w})),
-    !c.why.length && c.doubt && opts.doubt ? el('div', {className: 'soft', textContent: 'Nota: ' + c.doubt}) : null);
+    !c.why.length && c.doubt && opts.doubt ? el('div', {className: 'soft', textContent: 'Nota: ' + c.doubt}) : null,
+    opts.decide ? decide(c) : null,
+    opts.restore ? el('div', {className: 'actions'}, el('button', {textContent: 'Restaurar', onclick: async ev => {
+      ev.stopPropagation(); ev.target.disabled = true;
+      await api(`/emails/${c.id}/restore`, {method: 'POST'}).catch(() => null); emails(); }})) : null);
 }
 
 async function emails() {
@@ -100,7 +116,7 @@ async function emails() {
     el('div', {className: 'card'}, el('label', {className: 'switch', htmlFor: 'auto'}, box, ' Envío automático'), note)];
   if (d.sending.length) views.push(el('h2', {textContent: `Enviando (${d.sending.length})`}), ...d.sending.map(c => mailRow(c)));
   views.push(el('h2', {textContent: `Pendientes de revisión (${d.review.length})`}),
-    ...(d.review.length ? d.review.map(c => mailRow(c, {age: true})) : [el('p', {className: 'soft', textContent: 'Nada que revisar.'})]));
+    ...(d.review.length ? d.review.map(c => mailRow(c, {age: true, decide: true})) : [el('p', {className: 'soft', textContent: 'Nada que revisar.'})]));
   views.push(el('details', {className: 'history'}, el('summary', {textContent: `En cola (${d.queue.length})`}),
     ...d.queue.map(c => mailRow(c, {age: true, doubt: true}))));
   views.push(el('details', {className: 'history'}, el('summary', {textContent: `Enviados hoy (${d.today.length})`}),
@@ -116,6 +132,8 @@ async function emails() {
     hist.append(one);
   });
   views.push(hist);
+  views.push(el('details', {className: 'history'}, el('summary', {textContent: `Descartados (${d.dropped.length})`}),
+    ...d.dropped.map(c => mailRow(c, {restore: true}))));
   root.replaceChildren(...views);
 }
 

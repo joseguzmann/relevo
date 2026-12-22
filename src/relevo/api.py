@@ -424,6 +424,7 @@ def emails():
             "next_at": nxt.isoformat() if nxt else None,
             "sending": [mail_card(i) for i in store.by_route("email") if i["status"] == "sending"],
             "review": [mail_card(i, i["why"]) for i in review], "queue": [mail_card(i) for i in queue],
+            "dropped": [mail_card(i) for i in store.by_route("email") if i["status"] == "dropped"][:60],
             "today": sorted(sent_now, key=lambda c: c["at"], reverse=True),
             "days": [{"day": d, "n": n} for d, n in sorted(days.items(), reverse=True)]}
 
@@ -432,6 +433,26 @@ def emails():
 def emails_day(day: str):
     cards = [mail_card(i) for i in store.by_route("email") if i["status"] == "sent" and auto.local_day(i["updated_at"]) == day]
     return sorted(cards, key=lambda c: c["at"], reverse=True)
+
+
+@app.post("/api/emails/{item_id}/approve", dependencies=[Depends(session)])
+def emails_approve(item_id: int):
+    """The person says send it: it joins the queue (only hard problems, like a broken address, still stop it)."""
+    it = need(item_id)
+    if it["route"] != "email" or it["status"] not in ("ready", "failed"):
+        raise HTTPException(409, "this one cannot be approved")
+    if not store.save_data(item_id, {**it["data"], "approved": True}):
+        raise HTTPException(409, "this one can no longer be edited")
+    return {"ok": True}
+
+
+@app.post("/api/emails/{item_id}/restore", dependencies=[Depends(session)])
+def emails_restore(item_id: int):
+    it = need(item_id)
+    if it["route"] != "email" or it["status"] != "dropped":
+        raise HTTPException(409, "nothing to restore")
+    store.finish(item_id, "ready", "restored by the person")
+    return {"ok": True}
 
 
 @app.put("/api/emails/auto", dependencies=[Depends(session)])

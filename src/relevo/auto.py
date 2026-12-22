@@ -19,7 +19,8 @@ TZ = ZoneInfo("America/Guayaquil")
 HOURS = (8, 20)          # local hours when automatic sends may go out
 DAILY_CAP = 25           # emails a day (automatic + by hand)
 GAP = (12, 20)           # minutes between two automatic sends
-MAX_AGE_DAYS = 14        # older postings wait for review (0 of 19 replies came from postings 8+ days old)
+MAX_AGE_DAYS = 30        # older postings wait for review (Jose 22-dic: 14-15 days is fine to send)
+RESEND_DAYS = 14         # an address written to less than this many days ago waits for review
 # Text that should never be in a finished email: header lines inside the body, placeholders, template leftovers.
 ODD = re.compile(r"^\s*(to|from|subject|cc|bcc)\s*:|\[[^\]\n]{2,40}\]|\{\{|\}\}|(?-i:TODO)|lorem ipsum", re.I | re.M)
 EMAIL = re.compile(r"^[^@\s,;<>]+@[^@\s,;<>]+\.[a-z]{2,}$", re.I)
@@ -53,16 +54,18 @@ def local_day(raw: str) -> str:
     return t.astimezone(TZ).date().isoformat() if t else ""
 
 
-def reasons(item: dict, sent_to: set, earlier_to: set, now: datetime, test: bool) -> list[str]:
-    """Why this email must wait for the person. Empty list = it may go out on its own."""
+def reasons(item: dict, sent_to: dict, earlier_to: set, now: datetime, test: bool) -> list[str]:
+    """Why this email must wait for the person. Empty list = it may go out on its own.
+    sent_to: address -> last time we wrote to it. An item the person approved skips the soft checks."""
     out: list[str] = []
     panel = item["data"]
     mail = panel.get("email", {})
     to = (mail.get("to") or "").strip().lower()
-    if item["status"] == "failed":
-        out.append(f"No se envió: {item.get('reason') or 'error'}")
+    approved = bool(panel.get("approved"))
     if item["status"] == "unclear":
         out.append("Envío dudoso: mirá en Gmail si salió")
+    if item["status"] == "failed" and not approved:
+        out.append(f"No se envió: {item.get('reason') or 'error'}")
     if test:
         out.append("Es una prueba")
     if not all(mail.get(k) for k in ("to", "subject", "body")):
@@ -71,15 +74,19 @@ def reasons(item: dict, sent_to: set, earlier_to: set, now: datetime, test: bool
         out.append(f"Dirección rara: {to[:60]}")
     if mail.get("cv") and not Path(mail["cv"]).exists():
         out.append("Falta el PDF del CV")
+    if approved:
+        return out  # the person said send: only the hard checks above stop it
     warning = panel.get("warning") or {}
     if warning.get("discard"):
         out.append("La relectura dice que te descarta: " + (warning.get("text") or "")[:160])
-    if to and to in sent_to:
-        out.append("Ya le escribimos a esta dirección")
-    elif to and to in earlier_to:
-        out.append("Otra postulación abierta va a la misma dirección")
-    if ODD.search(mail.get("subject", "") + "\n" + mail.get("body", "")):
-        out.append("El texto tiene algo raro (cabecera, corchetes o plantilla)")
+    last = sent_to.get(to)
+    if last and (now - last).days < RESEND_DAYS:
+        out.append(f"Ya le escribimos a esta dirección hace {(now - last).days} días")
+    text = mail.get("subject", "") + "\n" + mail.get("body", "")
+    odd = ODD.search(text)
+    if odd:
+        line = text[text.rfind("\n", 0, odd.start()) + 1:].split("\n", 1)[0].strip()
+        out.append(f"El texto tiene algo raro: «{line[:90]}»")
     days = age_days(item, now)
     if days > MAX_AGE_DAYS:
         out.append(f"Aviso de hace {int(days)} días")
@@ -90,11 +97,15 @@ def classify(store, now: datetime | None = None, is_test=lambda item: False) -> 
     """(review, queue): open email items that need the person, and the ones that may go out alone, freshest first."""
     now = now or datetime.now(timezone.utc)
     items = store.by_route("email")
-    sent_to = {(i["data"].get("email", {}).get("to") or "").strip().lower() for i in items if i["status"] == "sent"}
-    review, queue, earlier = [], [], set()
+    sent_to: dict = {}
+    for i in items:
+        if i["status"] == "sent":
+            to, at = (i["data"].get("email", {}).get("to") or "").strip().lower(), _when(i["updated_at"])
+            if at and (to not in sent_to or at > sent_to[to]):
+                sent_to[to] = at
+    review, queue = [], []
     for it in sorted((i for i in items if i["status"] in ("ready", "failed", "unclear")), key=lambda i: i["id"]):
-        why = reasons(it, sent_to, earlier, now, is_test(it))
-        earlier.add((it["data"].get("email", {}).get("to") or "").strip().lower())
+        why = reasons(it, sent_to, set(), now, is_test(it))
         (review if why else queue).append({**it, "why": why})
     queue.sort(key=lambda i: age_days(i, now))
     return review, queue
@@ -126,6 +137,8 @@ def tick(cfg, store, send, is_test=lambda item: False, now: datetime | None = No
     _, queue = classify(store, now, is_test)
     for it in queue:
         data = {**it["data"], "auto": True}
+        if it["status"] == "failed":
+            store.finish(it["id"], "ready", "approved again by the person")
         if not store.save_data(it["id"], data) or not store.claim(it["id"]):
             continue  # the person touched it meanwhile
         store.meta_set("auto_next", (now + timedelta(minutes=random.uniform(*GAP))).isoformat(timespec="seconds"))
