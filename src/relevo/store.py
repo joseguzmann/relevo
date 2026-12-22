@@ -69,6 +69,18 @@ class Store:
             self.db.execute("update items set status=?, reason=?, updated_at=? where id=?",
                             (status, reason, now(), item_id))
 
+    def by_route(self, route: str) -> list[dict]:
+        """Every item of one route, no limit: the email tab counts and groups all of them."""
+        return [self._row(r) for r in self.db.execute("select * from items where route=? order by id desc", (route,))]
+
+    def meta_get(self, key: str) -> str:
+        row = self.db.execute("select v from meta where k=?", (key,)).fetchone()
+        return row[0] if row and row[0] is not None else ""
+
+    def meta_set(self, key: str, value: str) -> None:
+        with self.lock:
+            self.db.execute("insert or replace into meta(k,v) values(?,?)", (key, value))
+
     def add_sub(self, sub: dict) -> None:
         with self.lock:
             self.db.execute("insert or replace into subs values(?,?)", (sub["endpoint"], json.dumps(sub)))

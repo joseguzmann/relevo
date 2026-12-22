@@ -16,8 +16,9 @@ from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 
 import base64
+from datetime import datetime, timezone
 
-from relevo import filler, forms, push, route, worker
+from relevo import auto, filler, forms, push, route, worker
 from relevo.store import Store
 
 cfg = worker.Config()
@@ -394,9 +395,55 @@ def discard(item_id: int):
     return {"ok": True}
 
 
+def mail_card(it: dict, why: list | None = None) -> dict:
+    panel = it["data"]
+    mail, job = panel.get("email", {}), panel.get("job", {})
+    return {"id": it["id"], "status": it["status"], "company": job.get("company"), "title": job.get("title"),
+            "match": job.get("match"), "to": mail.get("to"), "subject": mail.get("subject"), "why": why or [],
+            "doubt": (panel.get("warning") or {}).get("text"), "auto": bool(panel.get("auto")),
+            "at": it["updated_at"], "age": round(auto.age_days(it, datetime.now(timezone.utc)))}
+
+
+@app.get("/api/emails", dependencies=[Depends(session)])
+def emails():
+    review, queue = auto.classify(store, is_test=worker.is_test)
+    today = datetime.now(timezone.utc).astimezone(auto.TZ).date().isoformat()
+    days: dict[str, int] = {}
+    sent_now = []
+    for it in store.by_route("email"):
+        if it["status"] != "sent":
+            continue
+        day = auto.local_day(it["updated_at"])
+        if day == today:
+            sent_now.append(mail_card(it))
+        else:
+            days[day] = days.get(day, 0) + 1
+    nxt = auto.next_at(store)
+    return {"auto": auto.on(store), "cap": auto.DAILY_CAP, "hours": list(auto.HOURS), "gap": list(auto.GAP),
+            "gmail": Path(cfg.token).exists(), "sent_today": len(sent_now),
+            "next_at": nxt.isoformat() if nxt else None,
+            "sending": [mail_card(i) for i in store.by_route("email") if i["status"] == "sending"],
+            "review": [mail_card(i, i["why"]) for i in review], "queue": [mail_card(i) for i in queue],
+            "today": sorted(sent_now, key=lambda c: c["at"], reverse=True),
+            "days": [{"day": d, "n": n} for d, n in sorted(days.items(), reverse=True)]}
+
+
+@app.get("/api/emails/day/{day}", dependencies=[Depends(session)])
+def emails_day(day: str):
+    cards = [mail_card(i) for i in store.by_route("email") if i["status"] == "sent" and auto.local_day(i["updated_at"]) == day]
+    return sorted(cards, key=lambda c: c["at"], reverse=True)
+
+
+@app.put("/api/emails/auto", dependencies=[Depends(session)])
+async def emails_auto(request: Request):
+    auto.set_on(store, bool((await request.json()).get("on")))
+    return {"auto": auto.on(store)}
+
+
 @app.on_event("startup")
 def start():
     threading.Thread(target=worker.loop, args=(cfg, store, pem), daemon=True).start()
+    threading.Thread(target=auto.loop, args=(cfg, store, worker.send, worker.is_test), daemon=True).start()
 
 
 @app.get("/")

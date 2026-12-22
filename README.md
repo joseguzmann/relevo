@@ -4,7 +4,8 @@ A browser agent that takes a job posting to a filled application, and stops for 
 
 [Vigía](https://github.com/joseguzmann/vigia) finds the job; Relevo takes it from there. It follows the posting to
 the real application form, fills every field from the candidate's facts, and waits. Nothing is sent until the
-person approves that application on their phone.
+person approves that application on their phone,
+or, for emails only, when the person has turned automatic sending on.
 
 ## How it works
 
@@ -20,6 +21,12 @@ person approves that application on their phone.
      person knows.
 3. **Approve.** A phone web app (FastAPI + PWA) shows each prepared application. When a site has a CAPTCHA, the
    person solves it in a live view of the same browser (noVNC) and taps Send.
+   **Emails can go out on their own** (Correos tab, off by default): when the person turns on "Envío automático",
+   `auto.py` sends ready application emails one every 12–20 minutes, 08:00–20:00 local time, at most 25 a day.
+   An email waits in "Pendientes de revisión" instead when the re-read says the posting rules the candidate out,
+   the address was already written to (or another open item uses it), the posting is over 14 days old, the text
+   has a header line, a placeholder or template leftovers, the address looks wrong, or a send failed or is unclear.
+   Those go out only when the person sends them from their panel. Forms always wait for the person.
 4. **Record.** Every request sent to the ATS is kept, and the application is recorded back in Vigía.
 
 ## Rules the code keeps

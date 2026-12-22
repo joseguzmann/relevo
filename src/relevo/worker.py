@@ -47,6 +47,8 @@ def notify(cfg: Config, store: Store, pem: str, job: dict, status: str, item: in
     if item:
         from relevo import route
         way = "manual" if status == "manual" else (panel.get("route") or store.get(item)["route"])
+        if way == "email" and store.meta_get("auto_email") == "1" and not (panel.get("warning") or {}).get("discard"):
+            return  # automatic emails go out on their own; the Correos tab shows them (and any that need review)
         sup = route.support(way, panel.get("target", ""), job.get("url", ""))
         short = {"auto": "Relevo la envía", "captcha": "llena + captcha", "ai": "IA en vivo", "hand": "a mano"}[sup["level"]]
         warn = "⚠️ " if panel.get("warning") else ""

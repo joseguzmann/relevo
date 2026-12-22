@@ -35,8 +35,17 @@ async function enablePush(btn) {
   btn.remove();
 }
 
+const home = () => (sessionStorage.getItem('tab') === 'correos' ? 'correos' : '');
+
+function tabs(active) {
+  const tab = (key, label) => el('button', {className: 'tabbtn' + (active === key ? ' on' : ''), textContent: label,
+    onclick: () => { sessionStorage.setItem('tab', key); location.hash = key; if (key === '') route(); }});
+  return el('nav', {className: 'tabs'}, tab('', 'Postulaciones'), tab('correos', 'Correos'));
+}
+
 async function list() {
-  const items = await api('/items');
+  sessionStorage.setItem('tab', '');
+  const items = (await api('/items')).filter(i => i.route !== 'email');
   const open = items.filter(i => ['ready', 'failed', 'unclear', 'sending', 'code', 'captcha'].includes(i.status));
   const rest = items.filter(i => !open.includes(i));
   const row = i => el('div', {className: 'card tap', onclick: () => { location.hash = i.id; }},
@@ -45,7 +54,7 @@ async function list() {
     el('div', {className: 'soft', textContent: `${i.job.company || ''} · ${i.job.match ?? '-'}/10 · ${STATUS[i.status] || i.status}`}),
     el('div', {className: 'soft', textContent: `${i.origin.channel} · ${i.origin.source} → ${i.origin.exit}`}),
     i.origin.support ? el('div', {className: 'tag sup ' + i.origin.support.level, textContent: `${i.origin.support.icon} ${i.origin.support.label}`}) : null);
-  const views = [el('h1', {textContent: 'Relevo'})];
+  const views = [el('h1', {textContent: 'Relevo'}), tabs('')];
   if ('Notification' in window && Notification.permission !== 'granted') {
     const b = el('button', {className: 'main', textContent: 'Activar notificaciones'});
     b.onclick = () => enablePush(b);
@@ -54,6 +63,59 @@ async function list() {
   views.push(...(open.length ? open.map(row) : [el('p', {className: 'soft', textContent: 'Nada pendiente.'})]));
   if (rest.length) views.push(el('details', {className: 'history'},
     el('summary', {textContent: `Historial (${rest.length})`}), ...rest.map(row)));
+  root.replaceChildren(...views);
+}
+
+const hhmm = iso => new Date(iso).toLocaleTimeString('es-EC', {hour: '2-digit', minute: '2-digit', timeZone: 'America/Guayaquil'});
+const dayName = d => new Date(d + 'T12:00:00').toLocaleDateString('es-EC', {weekday: 'short', day: 'numeric', month: 'short'});
+
+function mailRow(c, opts = {}) {
+  return el('div', {className: 'card tap' + (c.why.length ? ' warn' : ''), onclick: () => { location.hash = c.id; }},
+    el('div', {textContent: c.title || c.subject || 'Correo'}),
+    el('div', {className: 'soft', textContent: `${c.company || ''} · ${c.match ?? '-'}/10 · ${c.to || ''}`}),
+    opts.time ? el('div', {className: 'soft', textContent: `${hhmm(c.at)} · ${c.auto ? 'automático' : 'a mano'}`}) : null,
+    opts.age ? el('div', {className: 'soft', textContent: `aviso de hace ${c.age} días`}) : null,
+    ...c.why.map(w => el('div', {className: 'tag confirm', textContent: '⚠️ ' + w})),
+    !c.why.length && c.doubt && opts.doubt ? el('div', {className: 'soft', textContent: 'Nota: ' + c.doubt}) : null);
+}
+
+async function emails() {
+  sessionStorage.setItem('tab', 'correos');
+  const d = await api('/emails');
+  const box = el('input', {type: 'checkbox', checked: d.auto, id: 'auto'});
+  const note = el('p', {className: 'soft'});
+  const say = () => {
+    if (!d.gmail) { note.textContent = 'Gmail no está conectado: no sale nada.'; return; }
+    if (!d.auto) { note.textContent = `Apagado. Encendido: uno cada ${d.gap[0]}–${d.gap[1]} min, de ${d.hours[0]}:00 a ${d.hours[1]}:00 (Quito), hasta ${d.cap} al día.`; return; }
+    const next = d.next_at && new Date(d.next_at) > new Date() ? ` · próximo ~${hhmm(d.next_at)}` : '';
+    note.textContent = `Hoy ${d.sent_today}/${d.cap} · en cola ${d.queue.length}${next} · de ${d.hours[0]}:00 a ${d.hours[1]}:00`;
+  };
+  box.onchange = async () => {
+    box.disabled = true;
+    try { d.auto = (await api('/emails/auto', {method: 'PUT', body: JSON.stringify({on: box.checked})})).auto; }
+    finally { box.checked = d.auto; box.disabled = false; say(); }
+  };
+  say();
+  const views = [el('h1', {textContent: 'Relevo'}), tabs('correos'),
+    el('div', {className: 'card'}, el('label', {className: 'switch', htmlFor: 'auto'}, box, ' Envío automático'), note)];
+  if (d.sending.length) views.push(el('h2', {textContent: `Enviando (${d.sending.length})`}), ...d.sending.map(c => mailRow(c)));
+  views.push(el('h2', {textContent: `Pendientes de revisión (${d.review.length})`}),
+    ...(d.review.length ? d.review.map(c => mailRow(c, {age: true})) : [el('p', {className: 'soft', textContent: 'Nada que revisar.'})]));
+  views.push(el('details', {className: 'history'}, el('summary', {textContent: `En cola (${d.queue.length})`}),
+    ...d.queue.map(c => mailRow(c, {age: true, doubt: true}))));
+  views.push(el('details', {className: 'history'}, el('summary', {textContent: `Enviados hoy (${d.today.length})`}),
+    ...d.today.map(c => mailRow(c, {time: true}))));
+  const hist = el('details', {className: 'history'}, el('summary', {textContent: `Historial (${d.days.reduce((a, x) => a + x.n, 0)})`}));
+  d.days.forEach(({day, n}) => {
+    const one = el('details', {className: 'day'}, el('summary', {textContent: `${dayName(day)} · ${n}`}));
+    one.ontoggle = async () => {
+      if (!one.open || one.dataset.done) return;
+      one.dataset.done = '1';
+      (await api('/emails/day/' + day)).forEach(c => one.append(mailRow(c, {time: true})));
+    };
+    hist.append(one);
+  });
+  views.push(hist);
   root.replaceChildren(...views);
 }
 
@@ -84,7 +146,7 @@ async function detail(id) {
   const item = await api('/items/' + id);
   const d = item.data, job = d.job || {};
   const changes = {}, mail = {}, accepted = new Set(d.accepted_unknown || []);
-  const views = [el('button', {className: 'back', textContent: '‹ Volver', onclick: () => { location.hash = ''; }}),
+  const views = [el('button', {className: 'back', textContent: '‹ Volver', onclick: () => { location.hash = home(); }}),
     el('h1', {textContent: job.title || 'Vacante'}),
     d.warning ? el('div', {className: 'card warn'},
       el('div', {className: 'tag confirm', textContent: d.warning.discard ? '⚠️ Posible descarte' : '⚠️ Con duda'}),
@@ -151,7 +213,7 @@ async function detail(id) {
       }
     }});
     const drop = el('button', {textContent: 'Descartar', onclick: async () => {
-      await api(`/items/${id}/discard`, {method: 'POST'}); location.hash = '';
+      await api(`/items/${id}/discard`, {method: 'POST'}); location.hash = home();
     }});
     views.push(el('div', {className: 'bar'}, el('div', {}, msg, el('div', {className: 'actions'}, drop, send))));
   } else if (item.status === 'sending') {
@@ -225,7 +287,7 @@ async function detail(id) {
         el('pre', {className: 'soft', textContent: r.body || '(sin cuerpo)'}))) : [el('p', {className: 'soft', textContent: 'No hay registro de esta postulación.'})]));
     }}, el('summary', {textContent: 'Lo que se envió'}), box));
   }
-  if (!['ready', 'code', 'captcha'].includes(item.status)) views.push(el('button', {className: 'back bottom', textContent: '‹ Volver a la lista', onclick: () => { location.hash = ''; }}));
+  if (!['ready', 'code', 'captcha'].includes(item.status)) views.push(el('button', {className: 'back bottom', textContent: '‹ Volver a la lista', onclick: () => { location.hash = home(); }}));
   root.replaceChildren(...views);
 }
 
@@ -248,7 +310,7 @@ async function poll(id, msg) {
 async function route() {
   try {
     const id = location.hash.slice(1);
-    id ? await detail(id) : await list();
+    id === 'correos' ? await emails() : id ? await detail(id) : await list();
   } catch (e) { if (e.message !== 'login') root.replaceChildren(el('p', {textContent: 'Sin conexión con Relevo.'})); }
 }
 addEventListener('hashchange', route);

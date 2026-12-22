@@ -48,3 +48,8 @@ a{color:var(--brand)}
 .tag.sup{display:inline-block;margin-top:6px;padding:3px 8px;border-radius:999px;font-weight:600}
 .tag.sup.auto{background:rgba(34,160,90,.15)}.tag.sup.captcha{background:rgba(220,170,20,.18)}
 .tag.sup.ai{background:rgba(50,120,230,.15)}.tag.sup.hand{background:rgba(140,140,140,.15)}
+
+.tabs{display:flex;gap:6px;margin:0 0 14px}.tabbtn{flex:1;padding:10px;background:var(--card);border:1px solid var(--line);color:var(--soft)}
+.tabbtn.on{background:var(--brand);color:#fff;border-color:var(--brand)}@media (prefers-color-scheme:dark){.tabbtn.on{color:#111}}
+.switch{display:flex;align-items:center;gap:10px;font-weight:600;font-size:17px}.switch input{width:22px;height:22px}
+details.day{margin:0 0 8px 4px}details.day summary{font-size:15px;font-weight:600;margin-bottom:8px}
