@@ -82,17 +82,19 @@ function decide(c) {
 }
 
 function mailRow(c, opts = {}) {
-  const pick = opts.pick && c.status !== 'unclear' ? el('input', {type: 'checkbox', className: 'pick',
+  const blocked = c.why.some(w => w.startsWith('🛑'));
+  const pick = opts.pick && c.status !== 'unclear' && !blocked ? el('input', {type: 'checkbox', className: 'pick',
     onclick: ev => { ev.stopPropagation(); opts.pick(c.id, ev.target.checked); }}) : null;
-  return el('div', {className: 'card tap' + (c.why.length ? ' warn' : ''), onclick: () => { location.hash = c.id; }},
+  return el('div', {className: 'card tap' + (blocked ? ' stop' : c.why.length ? ' warn' : ''), onclick: () => { location.hash = c.id; }},
     pick,
     el('div', {textContent: c.title || c.subject || 'Correo'}),
     el('div', {className: 'soft', textContent: `${c.company || ''} · ${c.match ?? '-'}/10 · ${c.to || ''}`}),
     opts.time ? el('div', {className: 'soft', textContent: `${hhmm(c.at)} · ${c.auto ? 'automático' : 'a mano'}`}) : null,
     opts.age ? el('div', {className: 'soft', textContent: `aviso de hace ${c.age} días`}) : null,
-    ...c.why.map(w => el('div', {className: 'tag confirm', textContent: '⚠️ ' + w})),
+    ...c.why.map(w => el('div', {className: 'tag ' + (w.startsWith('🛑') ? 'missing' : 'confirm'), textContent: w.startsWith('🛑') ? w : '⚠️ ' + w})),
     !c.why.length && c.doubt && opts.doubt ? el('div', {className: 'soft', textContent: 'Nota: ' + c.doubt}) : null,
-    opts.decide ? decide(c) : null,
+    opts.decide && !blocked ? decide(c) : null,
+    opts.decide && blocked ? el('div', {className: 'soft', textContent: 'Abrilo, corregí el texto y tocá Enviar ahí.'}) : null,
     opts.restore ? el('div', {className: 'actions'}, el('button', {textContent: 'Restaurar', onclick: async ev => {
       ev.stopPropagation(); ev.target.disabled = true;
       await api(`/emails/${c.id}/restore`, {method: 'POST'}).catch(() => null); emails(); }})) : null);

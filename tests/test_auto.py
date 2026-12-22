@@ -72,6 +72,14 @@ class AutoTest(unittest.TestCase):
         self.assertEqual([a], [i["id"] for i in queue])
         self.assertEqual([b], [i["id"] for i in review])
 
+    def test_placeholder_blocks_even_when_approved(self):
+        a = self.add(1, body="Current CTC: [to confirm]")
+        it = self.store.get(a)
+        self.store.save_data(a, {**it["data"], "approved": True})
+        review, queue = auto.classify(self.store, NOW)
+        self.assertEqual([], queue)
+        self.assertTrue(review[0]["why"][0].startswith(auto.STOP))
+
     def test_old_reply_address_can_be_written_again(self):
         a = self.add(1)
         self.store.finish(a, "sent", "email sent")

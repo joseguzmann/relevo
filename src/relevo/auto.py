@@ -23,6 +23,7 @@ MAX_AGE_DAYS = 30        # older postings wait for review (Jose 22-dic: 14-15 da
 RESEND_DAYS = 14         # an address written to less than this many days ago waits for review
 # Text that should never be in a finished email: header lines inside the body, placeholders, template leftovers.
 ODD = re.compile(r"^\s*(to|from|subject|cc|bcc)\s*:|\[[^\]\n]{2,40}\]|\{\{|\}\}|(?-i:TODO)|lorem ipsum", re.I | re.M)
+STOP = "🛑 "  # reasons an approval cannot skip: the panel must be fixed first
 EMAIL = re.compile(r"^[^@\s,;<>]+@[^@\s,;<>]+\.[a-z]{2,}$", re.I)
 
 
@@ -69,11 +70,16 @@ def reasons(item: dict, sent_to: dict, earlier_to: set, now: datetime, test: boo
     if test:
         out.append("Es una prueba")
     if not all(mail.get(k) for k in ("to", "subject", "body")):
-        out.append("Correo incompleto")
+        out.append(STOP + "Correo incompleto")
     elif not EMAIL.match(to):
-        out.append(f"Dirección rara: {to[:60]}")
+        out.append(STOP + f"Dirección rara: {to[:60]}")
     if mail.get("cv") and not Path(mail["cv"]).exists():
-        out.append("Falta el PDF del CV")
+        out.append(STOP + "Falta el PDF del CV")
+    text = mail.get("subject", "") + "\n" + mail.get("body", "")
+    odd = ODD.search(text)
+    if odd:  # a placeholder or header would go out as is: never skipped by an approval, the text must be fixed
+        line = text[text.rfind("\n", 0, odd.start()) + 1:].split("\n", 1)[0].strip()
+        out.append(STOP + f"Corregí el texto antes de enviar: «{line[:90]}»")
     if approved:
         return out  # the person said send: only the hard checks above stop it
     warning = panel.get("warning") or {}
@@ -82,11 +88,7 @@ def reasons(item: dict, sent_to: dict, earlier_to: set, now: datetime, test: boo
     last = sent_to.get(to)
     if last and (now - last).days < RESEND_DAYS:
         out.append(f"Ya le escribimos a esta dirección hace {(now - last).days} días")
-    text = mail.get("subject", "") + "\n" + mail.get("body", "")
-    odd = ODD.search(text)
-    if odd:
-        line = text[text.rfind("\n", 0, odd.start()) + 1:].split("\n", 1)[0].strip()
-        out.append(f"El texto tiene algo raro: «{line[:90]}»")
+
     days = age_days(item, now)
     if days > MAX_AGE_DAYS:
         out.append(f"Aviso de hace {int(days)} días")

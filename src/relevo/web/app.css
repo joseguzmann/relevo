@@ -55,3 +55,4 @@ a{color:var(--brand)}
 details.day{margin:0 0 8px 4px}details.day summary{font-size:15px;font-weight:600;margin-bottom:8px}
 .bulk{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 10px}.bulk button.main{width:auto;flex:1;padding:12px}
 .bulk label{display:flex;align-items:center;gap:6px}input.pick{width:22px;height:22px;float:right;margin:0 0 6px 10px}
+.card.stop{border:2px solid var(--bad);background:color-mix(in srgb,var(--bad) 8%,var(--card))}
