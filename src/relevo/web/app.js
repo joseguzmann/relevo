@@ -82,7 +82,10 @@ function decide(c) {
 }
 
 function mailRow(c, opts = {}) {
+  const pick = opts.pick && c.status !== 'unclear' ? el('input', {type: 'checkbox', className: 'pick',
+    onclick: ev => { ev.stopPropagation(); opts.pick(c.id, ev.target.checked); }}) : null;
   return el('div', {className: 'card tap' + (c.why.length ? ' warn' : ''), onclick: () => { location.hash = c.id; }},
+    pick,
     el('div', {textContent: c.title || c.subject || 'Correo'}),
     el('div', {className: 'soft', textContent: `${c.company || ''} · ${c.match ?? '-'}/10 · ${c.to || ''}`}),
     opts.time ? el('div', {className: 'soft', textContent: `${hhmm(c.at)} · ${c.auto ? 'automático' : 'a mano'}`}) : null,
@@ -115,8 +118,22 @@ async function emails() {
   const views = [el('h1', {textContent: 'Relevo'}), tabs('correos'),
     el('div', {className: 'card'}, el('label', {className: 'switch', htmlFor: 'auto'}, box, ' Envío automático'), note)];
   if (d.sending.length) views.push(el('h2', {textContent: `Enviando (${d.sending.length})`}), ...d.sending.map(c => mailRow(c)));
-  views.push(el('h2', {textContent: `Pendientes de revisión (${d.review.length})`}),
-    ...(d.review.length ? d.review.map(c => mailRow(c, {age: true, decide: true})) : [el('p', {className: 'soft', textContent: 'Nada que revisar.'})]));
+  const chosen = new Set();
+  const bulkMsg = el('span', {className: 'soft'});
+  const bulk = (label, cls, path) => el('button', {className: cls, textContent: label, onclick: async ev => {
+    if (!chosen.size) { bulkMsg.textContent = 'Marcá al menos uno'; return; }
+    ev.target.disabled = true;
+    for (const id of chosen) await api(path(id), {method: 'POST'}).catch(() => null);
+    emails();
+  }});
+  const setAll = on => { root.querySelectorAll('.review input.pick').forEach(b => { b.checked = on; b.onclick({target: b, stopPropagation() {}}); }); };
+  const pick = (id, on) => { on ? chosen.add(id) : chosen.delete(id); bulkMsg.textContent = chosen.size ? `${chosen.size} marcados` : ''; };
+  views.push(el('h2', {textContent: `Pendientes de revisión (${d.review.length})`}));
+  if (d.review.length) views.push(el('div', {className: 'bulk'},
+    el('label', {className: 'soft'}, el('input', {type: 'checkbox', onchange: ev => setAll(ev.target.checked)}), ' Todos'),
+    bulk('Enviar marcados', 'main', id => `/emails/${id}/approve`), bulk('No enviar marcados', '', id => `/items/${id}/discard`), bulkMsg));
+  views.push(el('div', {className: 'review'},
+    ...(d.review.length ? d.review.map(c => mailRow(c, {age: true, decide: true, pick})) : [el('p', {className: 'soft', textContent: 'Nada que revisar.'})])));
   views.push(el('details', {className: 'history'}, el('summary', {textContent: `En cola (${d.queue.length})`}),
     ...d.queue.map(c => mailRow(c, {age: true, doubt: true}))));
   views.push(el('details', {className: 'history'}, el('summary', {textContent: `Enviados hoy (${d.today.length})`}),
